@@ -1,6 +1,8 @@
-# About
+# ESP-Shade
 
-Add some information about your project here.
+ESP32-C3 based window shade / blind controller firmware built with ESPHome.
+Designed to drive motorised roller shades and integrate seamlessly with
+Home Assistant over the native ESPHome API.
 
 # Installation
 

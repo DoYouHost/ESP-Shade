@@ -1,3 +1,3 @@
-# 2026.1
+# 2026.5
 ## .0
-- Initial release.
+- Initial release of ESP-Shade firmware (ESP32-C3 based window shade controller).

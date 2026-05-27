@@ -1,38 +1,45 @@
----
-# Skeleton ESPHome configuration. Rename this file to match `files[0]` in
-# project.yaml and fill in the project-specific configuration.
-#
-# Generate fresh API_KEY / OTA_PASSWORD values before first build:
-#   esphome-keygen
-#   openssl rand -base64 24
-
 substitutions:
-  API_KEY: "REPLACE_WITH_BASE64_KEY"
-  OTA_PASSWORD: "REPLACE_WITH_OTA_PASSWORD"
-  PROD_MANIFEST_URL: "https://morganmlg.com/ProjectTemplate/manifest.json"
-  BETA_MANIFEST_URL: "https://morganmlg.com/ProjectTemplate/manifest-beta.json"
+  API_KEY: "VJyYFTjkZZSQ15IrXy207xM3EtV9RMwTNYIIsWp7aCc="
+  OTA_PASSWORD: "D5GIoj2slDyKFzcRv3bF+slqzOX3/eya"
+  PROD_MANIFEST_URL: "https://morganmlg.com/ESP-Shade/manifest.json"
+  BETA_MANIFEST_URL: "https://morganmlg.com/ESP-Shade/manifest-beta.json"
   WEB_USERNAME: "esphome"
   WEB_PASSWORD: "esphome"
-  AP_SSID: "Project Template"
-  AP_PASSWORD: "esphome-fallback"
+  AP_SSID: "ESP Shade"
+  AP_PASSWORD: "goh2VkFKoXItCcHB"
 
 esphome:
-  name: project-template
-  friendly_name: "Project Template"
-  comment: "ESP32 based DoYouHost project"
+  name: esp-shade
+  friendly_name: "ESP Shade"
+  comment: "ESP32-C3 based window shade controller"
   name_add_mac_suffix: true
   project:
-    name: "DoYouHost.ProjectTemplate"
+    name: "DoYouHost.ESP-Shade"
     version: "dev"
+  on_boot:
+    - priority: -100
+      then:
+        - stepper.report_position:
+            id: shade_stepper
+            position: !lambda 'return id(last_step);'
+        - stepper.set_target:
+            id: shade_stepper
+            target: !lambda 'return id(last_step);'
+
+globals:
+  - id: last_step
+    type: int
+    restore_value: true
+    initial_value: '0'
 
 esp32:
-  board: esp32dev
+  board: esp32-c3-devkitm-1
   framework:
     type: esp-idf
     version: recommended
 
 dashboard_import:
-  package_import_url: github://DoYouHost/ProjectTemplate/esp32-template.yml@main
+  package_import_url: github://DoYouHost/ESP-Shade/esp32-shade.yml@main
   import_full_config: false
 
 packages:
@@ -43,6 +50,7 @@ packages:
       - debug.yaml
       - updateBetaProdStaging.yaml
       - wifiInfo.yaml
+      - buttons.yaml
     ref: main
     refresh: 0d
 
@@ -58,6 +66,13 @@ captive_portal:
 
 improv_serial:
 
+esp32_ble:
+
+esp32_ble_server:
+
+esp32_improv:
+  authorizer: none
+
 api:
   reboot_timeout: 15min
   encryption:
@@ -66,3 +81,114 @@ api:
 ota:
   - platform: esphome
     password: "${OTA_PASSWORD}"
+
+
+stepper:
+  - platform: uln2003
+    id: shade_stepper
+    pin_a: GPIO4
+    pin_b: GPIO5
+    pin_c: GPIO6
+    pin_d: GPIO7
+    step_mode: FULL_STEP
+    sleep_when_done: true
+    max_speed: 400 steps/s
+    acceleration: 50 steps/s^2
+    deceleration: 50 steps/s^2
+
+number:
+  - platform: template
+    name: "Closed Position Steps"
+    id: closed_steps
+    min_value: 0
+    max_value: 409600
+    step: 1
+    initial_value: 40960
+    restore_value: true
+    optimistic: true
+    mode: box
+    entity_category: config
+
+switch:
+  - platform: template
+    name: "Reverse Direction"
+    id: reverse_direction
+    icon: "mdi:swap-horizontal"
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    entity_category: config
+
+button:
+  - platform: template
+    name: "Reset Position to 0"
+    id: reset_position
+    icon: "mdi:restart"
+    entity_category: config
+    on_press:
+      - stepper.report_position:
+          id: shade_stepper
+          position: 0
+      - stepper.set_target:
+          id: shade_stepper
+          target: 0
+      - globals.set:
+          id: last_step
+          value: '0'
+      - component.update: current_step
+
+sensor:
+  - platform: template
+    name: "Current Step"
+    id: current_step
+    icon: "mdi:counter"
+    accuracy_decimals: 0
+    update_interval: 500ms
+    lambda: |-
+      return abs(id(shade_stepper).current_position);
+    filters:
+      - delta: 1
+
+interval:
+  - interval: 2s
+    then:
+      - if:
+          condition:
+            lambda: |-
+              return id(shade_stepper).current_position == id(shade_stepper).target_position
+                  && id(shade_stepper).current_position != id(last_step);
+          then:
+            - globals.set:
+                id: last_step
+                value: !lambda 'return id(shade_stepper).current_position;'
+
+cover:
+  - platform: template
+    name: "Shade"
+    id: shade_cover
+    device_class: shade
+    has_position: true
+    lambda: |-
+      auto closed = id(closed_steps).state;
+      if (closed <= 0) return 1.0;
+      float sign = id(reverse_direction).state ? -1.0f : 1.0f;
+      return 1.0 - ((float) id(shade_stepper).current_position * sign / closed);
+    open_action:
+      - stepper.set_target:
+          id: shade_stepper
+          target: 0
+    close_action:
+      - stepper.set_target:
+          id: shade_stepper
+          target: !lambda |-
+            float sign = id(reverse_direction).state ? -1.0f : 1.0f;
+            return (int)(id(closed_steps).state * sign);
+    stop_action:
+      - stepper.set_target:
+          id: shade_stepper
+          target: !lambda 'return id(shade_stepper).current_position;'
+    position_action:
+      - stepper.set_target:
+          id: shade_stepper
+          target: !lambda |-
+            float sign = id(reverse_direction).state ? -1.0f : 1.0f;
+            return (int)(pos * id(closed_steps).state * sign);
